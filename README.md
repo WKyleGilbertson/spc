@@ -39,3 +39,12 @@ make
 
 # Install to /lib/modules/$(uname -r)/extra/, run depmod, and load via modprobe
 make install
+
+Verification
+Confirm the module metadata, active /dev/spc node, and 1,000 Hz interrupt rate:
+
+Bash
+modinfo spc
+cat /sys/module/spc/version && echo ""
+ls -l /dev/spc
+grep -E "(spc|176)" /proc/interrupts
