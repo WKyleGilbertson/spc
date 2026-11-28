@@ -31,14 +31,19 @@ BeagleV-Fire running the Microchip PolarFire SoC Linux kernel (linux4microchip+f
 
 L1IFGW FPGA gateware loaded with the microchip,spc device-tree overlay active.
 
-Build & Load
-# Build spc.ko and diagnostic utilities
-make
+### Build & Load
+* **Compile `spc.ko` and diagnostic utilities:** `make`
+* **Install to `/lib/modules/$(uname -r)/extra/`, run `depmod`, and load via `modprobe`:** `make install`
 
 # Install to /lib/modules/$(uname -r)/extra/, run depmod, and load via modprobe
 make install
-Verification
-Confirm the module metadata, active /dev/spc node, and 1,000 Hz interrupt rate:
+
+### Verification
+Confirm the module metadata, active `/dev/spc` node, and 1,000 Hz interrupt rate:
+* **Check module metadata:** `modinfo spc`
+* **Verify embedded Git commit hash:** `cat /sys/module/spc/version`
+* **Confirm character device node:** `ls -l /dev/spc`
+* **Monitor 1 kHz interrupt rate:** `grep -E "(spc|152)" /proc/interrupts`
 
 modinfo spc
 cat /sys/module/spc/version && echo ""
