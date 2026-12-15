@@ -50,6 +50,8 @@ struct spc_dev
     s64 freq_int_subns_q8;
     u32 prev_tsu_sec;
     s64 hw_sync_total_subns;
+    u8  last_tsu_seq;
+    bool has_tsu_seq;
 };
 
 static struct spc_dev *g_spc;
@@ -125,6 +127,10 @@ static void spc_tsu_disarm_fn(struct work_struct *work)
 }
 
 #define HW_SYNC_TOTAL_SUBNS ((20LL << 24) - 70000LL) /* ns=19, subns=16707216 (safe margin) */
+#define TSU_LATCH_OFFSET    0x820
+#define TSU_TARGET_TN_NS    999999500U /* 500 ns headroom below 1e9 rollover */
+#define TSU_MIN_SUBNS       ((20LL << 24) - 2000000LL)
+#define TSU_MAX_SUBNS       ((20LL << 24) + 2000000LL)
 
 static void spc_program_gem0_incr(void __iomem *gem0, s64 total_subns)
 {
@@ -202,22 +208,52 @@ static void spc_step_tsu_servo(struct spc_dev *dev)
     sec  = dev->latched_tsu_sec;
     nsec = dev->latched_tsu_nsec;
 
-    // Runtime guard: if TN ever self-rolls over before 1PPS, back off total_subns immediately
-    if (dev->prev_tsu_sec != 0 && pps_delta == 1 && (sec - dev->prev_tsu_sec) >= 2) {
-        dev->hw_sync_total_subns -= 2000LL;
-        spc_program_gem0_incr(dev->gem0, dev->hw_sync_total_subns);
-        dev_info(dev->misc.this_device, "[PPS-TSU] Double-inc (%u->%u), backed off ns=%u subns=%u\n",
-                 dev->prev_tsu_sec, sec,
-                 (u32)(dev->hw_sync_total_subns >> 24),
-                 (u32)(dev->hw_sync_total_subns & 0xFFFFFFULL));
-    }
-    dev->prev_tsu_sec = sec;
+    {
+        u32 latch_reg = ioread32(dev->base + TSU_LATCH_OFFSET);
+        u8  latch_seq = (u8)(latch_reg >> 30);
+        u32 latch_tn  = latch_reg & 0x3FFFFFFFU;
+        bool double_inc = (dev->prev_tsu_sec != 0 && pps_delta == 1 && (sec - dev->prev_tsu_sec) >= 2);
+        s64 err_ns = 0;
 
-    if ((sec % 60U) == 0U)
-        dev_info(dev->misc.this_device, "[PPS-TSU] HW-SYNC locked: sec=%u lat=%u ns ns=%u subns=%u\n",
-                 sec, nsec,
-                 (u32)(dev->hw_sync_total_subns >> 24),
-                 (u32)(dev->hw_sync_total_subns & 0xFFFFFFULL));
+        // Runtime guard: back off immediately if TN self-rolled over before 1PPS
+        if (double_inc || (latch_tn > 0U && latch_tn < 100000000U)) {
+            dev->hw_sync_total_subns -= 2000LL;
+            if (dev->hw_sync_total_subns < TSU_MIN_SUBNS)
+                dev->hw_sync_total_subns = TSU_MIN_SUBNS;
+            spc_program_gem0_incr(dev->gem0, dev->hw_sync_total_subns);
+            dev_info(dev->misc.this_device,
+                     "[PPS-TSU] Early rollover (%u->%u, tn=%u), backed off ns=%u subns=%u\n",
+                     dev->prev_tsu_sec, sec, latch_tn,
+                     (u32)(dev->hw_sync_total_subns >> 24),
+                     (u32)(dev->hw_sync_total_subns & 0xFFFFFFULL));
+        } else if (latch_tn > 900000000U && latch_tn < 1000000000U &&
+                   (!dev->has_tsu_seq || latch_seq != dev->last_tsu_seq)) {
+            // Closed-loop 1st-order integrator (~2.98 ns/LSB -> div by 6 gives pole ~0.5)
+            s64 delta_subns;
+            err_ns = (s64)TSU_TARGET_TN_NS - (s64)latch_tn;
+            delta_subns = err_ns / 6LL;
+            if (delta_subns > 5000LL)  delta_subns = 5000LL;
+            if (delta_subns < -5000LL) delta_subns = -5000LL;
+            dev->hw_sync_total_subns += delta_subns;
+            if (dev->hw_sync_total_subns < TSU_MIN_SUBNS)
+                dev->hw_sync_total_subns = TSU_MIN_SUBNS;
+            if (dev->hw_sync_total_subns > TSU_MAX_SUBNS)
+                dev->hw_sync_total_subns = TSU_MAX_SUBNS;
+            spc_program_gem0_incr(dev->gem0, dev->hw_sync_total_subns);
+        }
+        if (latch_tn > 0U) {
+            dev->last_tsu_seq = latch_seq;
+            dev->has_tsu_seq  = true;
+        }
+        dev->prev_tsu_sec = sec;
+
+        if ((sec % 60U) == 0U)
+            dev_info(dev->misc.this_device,
+                     "[PPS-TSU] HW-SYNC locked: sec=%u tn=%u err=%+lld ns lat=%u ns ns=%u subns=%u\n",
+                     sec, latch_tn, err_ns, nsec,
+                     (u32)(dev->hw_sync_total_subns >> 24),
+                     (u32)(dev->hw_sync_total_subns & 0xFFFFFFULL));
+    }
 }
 
 static long spc_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
