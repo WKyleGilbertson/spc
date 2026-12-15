@@ -60,7 +60,7 @@ Part of the **[NavStarGPS.us](https://git.navstargps.us)** open-source GPS & WAA
 
 * FPGA Gateware (L1IFGW): [openbeagle.org/KG/L1IFGW](https://openbeagle.org/KG/L1IFGW) — PolarFire SoC Verilog correlator IP, timebase, and device-tree overlays.
 
-* Receiver Software (rx): [github.com/WKyleGilbertson/rx](https://github.com/WKyleGilbertson/rx) — Hard-RT C tracking daemon (l1iftrkd) and DO-229E C++ navigation engine (rxsh).
+* Receiver Software (rx): [github.com/WKyleGilbertson/rx](https://github.com/WKyleGilbertson/rx) — Hard-RT C11 tracking daemon (`l1iftrkd`), headless DO-229E WAAS Beta-3 navigation daemon (`l1ifnavd`), isolated L1 RTK sidecar (`l1ifrtkd`), and thin terminal/GUI clients (`rxsh` / `rxsh-gui`).
 
 ---
 
