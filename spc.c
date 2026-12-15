@@ -126,11 +126,11 @@ static void spc_tsu_disarm_fn(struct work_struct *work)
     }
 }
 
-#define HW_SYNC_TOTAL_SUBNS ((20LL << 24) - 70000LL) /* ns=19, subns=16707216 (safe margin) */
+#define HW_SYNC_TOTAL_SUBNS ((61LL << 24) + 1590300LL) /* 16.368 MHz sclk: ~61.094789 ns/tick (~500 ns margin) */
 #define TSU_LATCH_OFFSET    0x820
 #define TSU_TARGET_TN_NS    999999500U /* 500 ns headroom below 1e9 rollover */
-#define TSU_MIN_SUBNS       ((20LL << 24) - 2000000LL)
-#define TSU_MAX_SUBNS       ((20LL << 24) + 2000000LL)
+#define TSU_MIN_SUBNS       ((61LL << 24) + 1590802LL - 2000000LL)
+#define TSU_MAX_SUBNS       ((61LL << 24) + 1590802LL + 2000000LL)
 
 static void spc_program_gem0_incr(void __iomem *gem0, s64 total_subns)
 {
@@ -228,10 +228,10 @@ static void spc_step_tsu_servo(struct spc_dev *dev)
                      (u32)(dev->hw_sync_total_subns & 0xFFFFFFULL));
         } else if (latch_tn > 900000000U && latch_tn < 1000000000U &&
                    (!dev->has_tsu_seq || latch_seq != dev->last_tsu_seq)) {
-            // Closed-loop 1st-order integrator (~2.98 ns/LSB -> div by 6 gives pole ~0.5)
+            // Closed-loop 1st-order integrator (~0.976 ns/LSB at 16.368 MHz -> div by 2 gives pole ~0.5)
             s64 delta_subns;
             err_ns = (s64)TSU_TARGET_TN_NS - (s64)latch_tn;
-            delta_subns = err_ns / 6LL;
+            delta_subns = err_ns / 2LL;
             if (delta_subns > 5000LL)  delta_subns = 5000LL;
             if (delta_subns < -5000LL) delta_subns = -5000LL;
             dev->hw_sync_total_subns += delta_subns;
