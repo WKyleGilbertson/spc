@@ -126,7 +126,7 @@ static void spc_tsu_disarm_fn(struct work_struct *work)
     }
 }
 
-#define HW_SYNC_TOTAL_SUBNS ((61LL << 24) + 1590300LL) /* 16.368 MHz sclk: ~61.094789 ns/tick (~500 ns margin) */
+#define HW_SYNC_TOTAL_SUBNS ((61LL << 24) + 1611332LL) /* 16.367667 MHz sclk: settled ~61.096043 ns/tick (~500 ns margin) */
 #define TSU_LATCH_OFFSET    0x820
 #define TSU_TARGET_TN_NS    999999500U /* 500 ns headroom below 1e9 rollover */
 #define TSU_MIN_SUBNS       ((61LL << 24) + 1590802LL - 2000000LL)
