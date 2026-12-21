@@ -83,7 +83,7 @@ static irqreturn_t spc_isr(int irq, void *dev_id)
         frame.ch[ch].epoch_idx = (uint16_t)(epoch_info & 0xFFFF);
         frame.ch[ch].epoch_cnt = (uint8_t)((epoch_info >> 16) & 0x03);
         frame.ch[ch].carrier_phase = ioread32(ch_base + OFF_CARR_PHASE);
-        frame.ch[ch].data_ready = (uint8_t)((epoch_info >> 24) & 0xFF);
+        frame.ch[ch].data_ready = (uint8_t)((ioread32(ch_base + 0x00) >> 31) & 0x1U);
     }
 
     // Check if 1PPS cycle_cnt (0x80C[15:0]) incremented on this 1ms sclk boundary
@@ -269,15 +269,23 @@ static long spc_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
     case SPC_IOC_CONFIG_CH:
         if (copy_from_user(&cfg, (void __user *)arg, sizeof(cfg)))
             return -EFAULT;
+        if (cfg.channel_idx >= SPC_NUM_CHANNELS)
+            return -EINVAL;
         ch_base = dev->base + (cfg.channel_idx * CH_STRIDE);
-
-        iowrite32(((cfg.spacing & 0x3F) << 2) | (cfg.nms & 0x3), ch_base + 0x00);
-        iowrite32(cfg.carr_freq, ch_base + 0x04);
-        iowrite32(cfg.code_freq, ch_base + 0x08);
-        iowrite32(((cfg.g2_seed & 0x3FF) << 20) |
-                      ((cfg.g1_seed & 0x3FF) << 10) |
-                      (cfg.code_phase & 0x3FF),
-                  ch_base + 0x0C);
+        {
+            uint8_t strobe = cfg.ctrl_strobe ? cfg.ctrl_strobe : SPC_STROBE_ARM_ALL;
+            if (strobe & SPC_STROBE_CONFIG)
+                iowrite32(((cfg.spacing & 0x3F) << 2) | (cfg.nms & 0x3), ch_base + 0x00);
+            if (strobe & SPC_STROBE_CARR_FREQ)
+                iowrite32(cfg.carr_freq, ch_base + 0x04);
+            if (strobe & SPC_STROBE_CODE_FREQ)
+                iowrite32(cfg.code_freq, ch_base + 0x08);
+            if (strobe & SPC_STROBE_CA_SEEDS)
+                iowrite32(((cfg.g2_seed & 0x3FF) << 20) |
+                              ((cfg.g1_seed & 0x3FF) << 10) |
+                              (cfg.code_phase & 0x3FF),
+                          ch_base + 0x0C);
+        }
         return 0;
 
     case SPC_IOC_UPDATE_NCO:
